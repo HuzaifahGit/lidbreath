@@ -167,6 +167,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Logo.handBack(curve: macOSCurve)
             return
         }
+        // Already holding full brightness or breathing (e.g. an unlock right after the lid opens):
+        // carry on, so the full-brightness start always eases down instead of jumping.
+        if !atFull && (breathTimer != nil || fadesActive) { return }
         if backglowRunning {
             log("Backglow is running; not breathing so the two apps don't fight")
             rebuildMenu()
