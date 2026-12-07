@@ -8,9 +8,31 @@ import Foundation
 enum Chime {
     static let folder = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/LidBreath", isDirectory: true)
-    /// Played when you haven't chosen a sound: one of the sounds every Mac has.
-    static let defaultSound = URL(fileURLWithPath: "/System/Library/Sounds/Glass.aiff")
     private static let extensions = ["mp3", "m4a", "wav", "aiff", "aif", "caf"]
+    private static let systemFolder = URL(fileURLWithPath: "/System/Library/Sounds", isDirectory: true)
+    /// The chime is a moment, not a song: longer files play their first this-many seconds, fading out.
+    static let maxSeconds = 10.0
+
+    /// The sounds that come with every Mac (Glass, Hero, Submarine, ...).
+    static var systemSounds: [String] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: systemFolder.path)) ?? [])
+            .filter { $0.hasSuffix(".aiff") }.map { String($0.dropLast(5)) }.sorted()
+    }
+    /// The built-in sound used when you haven't chosen a file of your own.
+    static var systemSoundName: String {
+        get { UserDefaults.standard.string(forKey: "systemSound") ?? "Glass" }
+        set { UserDefaults.standard.set(newValue, forKey: "systemSound") }
+    }
+    /// The name of the file you chose, for the menu.
+    static var customSoundName: String? {
+        get { customSound == nil ? nil : (UserDefaults.standard.string(forKey: "customSoundName") ?? "your sound") }
+        set { UserDefaults.standard.set(newValue, forKey: "customSoundName") }
+    }
+    /// How long the chosen sound plays (nil if it can't be read).
+    static var soundSeconds: Double? {
+        guard let url = soundURL, let p = try? AVAudioPlayer(contentsOf: url) else { return nil }
+        return p.duration
+    }
 
     private static let queue = DispatchQueue(label: "lidbreath.audio")
     private static var player: AVAudioPlayer?
@@ -27,7 +49,18 @@ enum Chime {
     }
 
     static var soundURL: URL? {
-        customSound ?? (FileManager.default.fileExists(atPath: defaultSound.path) ? defaultSound : nil)
+        if let customSound { return customSound }
+        for name in [systemSoundName, "Glass"] {
+            let url = systemFolder.appendingPathComponent("\(name).aiff")
+            if FileManager.default.fileExists(atPath: url.path) { return url }
+        }
+        return nil
+    }
+
+    /// Switches to one of the Mac's built-in sounds.
+    static func useSystemSound(_ name: String) {
+        removeCustomSound()
+        systemSoundName = name
     }
 
     /// Copies a sound file you picked into LidBreath's folder as its lid-open sound.
@@ -36,9 +69,9 @@ enum Chime {
         removeCustomSound()
         let ext = source.pathExtension.lowercased()
         try FileManager.default.copyItem(at: source, to: folder.appendingPathComponent("chime.\(ext)"))
+        customSoundName = source.lastPathComponent
     }
 
-    /// Back to the default sound.
     static func removeCustomSound() {
         for ext in extensions {
             try? FileManager.default.removeItem(at: folder.appendingPathComponent("chime.\(ext)"))
@@ -86,6 +119,7 @@ enum Chime {
     }
 
     private static var restoreWork: DispatchWorkItem?
+    private static var stopWork: DispatchWorkItem?
     private static var savedOutput: (device: AudioDeviceID, volume: Float32, muted: Bool, ours: Float32)?
 
     static func play() {
@@ -105,10 +139,22 @@ enum Chime {
             player.play()
             log(String(format: "chime at %.0f%%", wanted * 100))
 
+            // A long file plays its first maxSeconds, fading out over the last 0.8 s.
+            let length = min(player.duration, maxSeconds)
+            stopWork?.cancel()
+            if player.duration > maxSeconds {
+                let stop = DispatchWorkItem {
+                    player.setVolume(0, fadeDuration: 0.8)
+                    queue.asyncAfter(deadline: .now() + 0.85) { player.stop(); log("chime stopped at \(Int(maxSeconds)) s") }
+                }
+                stopWork = stop
+                queue.asyncAfter(deadline: .now() + maxSeconds - 0.8, execute: stop)
+            }
+
             restoreWork?.cancel()
             let restore = DispatchWorkItem { restoreOutput() }
             restoreWork = restore
-            queue.asyncAfter(deadline: .now() + player.duration + 0.3, execute: restore)
+            queue.asyncAfter(deadline: .now() + length + 0.3, execute: restore)
         }
     }
 

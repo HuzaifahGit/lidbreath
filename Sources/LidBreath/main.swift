@@ -509,15 +509,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         volumeItem.view = makeVolumeSlider()
         menu.addItem(volumeItem)
         menu.addItem(test)
-        let soundName = Chime.customSound == nil ? "Glass (default)" : "your sound"
-        let choose = NSMenuItem(title: "Choose sound… (now: \(soundName))", action: #selector(chooseSound), keyEquivalent: "")
-        choose.target = self
-        menu.addItem(choose)
-        if Chime.customSound != nil {
-            let reset = NSMenuItem(title: "Use default sound", action: #selector(defaultSound), keyEquivalent: "")
-            reset.target = self
-            menu.addItem(reset)
-        }
+        menu.addItem(soundMenu())
         menu.addItem(.separator())
 
         let quit = NSMenuItem(title: "Quit (logo back to macOS)", action: #selector(quit), keyEquivalent: "q")
@@ -655,7 +647,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func chooseSound() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.audio]
-        panel.message = "Choose a sound to play when the lid opens"
+        panel.message = "Choose a sound for when the lid opens. Short sounds work best: longer files play their first \(Int(Chime.maxSeconds)) seconds."
         NSApp.activate(ignoringOtherApps: true)
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
@@ -668,8 +660,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         rebuildMenu()
     }
 
-    @objc private func defaultSound() {
-        Chime.removeCustomSound()
+    /// "Sound: <name>" with the Mac's built-in sounds and "Choose a file…".
+    private func soundMenu() -> NSMenuItem {
+        let current = Chime.customSoundName ?? Chime.systemSoundName
+        let item = NSMenuItem(title: "Sound: \(current)", action: nil, keyEquivalent: "")
+        let sub = NSMenu()
+        if let custom = Chime.customSoundName {
+            let mine = NSMenuItem(title: custom, action: nil, keyEquivalent: "")
+            mine.state = .on
+            if let secs = Chime.soundSeconds, secs > Chime.maxSeconds {
+                mine.title += " (plays the first \(Int(Chime.maxSeconds)) s)"
+            }
+            sub.addItem(mine)
+            sub.addItem(.separator())
+        }
+        for name in Chime.systemSounds {
+            let s = NSMenuItem(title: name, action: #selector(pickSystemSound(_:)), keyEquivalent: "")
+            s.target = self
+            s.representedObject = name
+            s.state = (Chime.customSoundName == nil && name == Chime.systemSoundName) ? .on : .off
+            sub.addItem(s)
+        }
+        sub.addItem(.separator())
+        let file = NSMenuItem(title: "Choose a file… (short sounds work best)", action: #selector(chooseSound), keyEquivalent: "")
+        file.target = self
+        sub.addItem(file)
+        item.submenu = sub
+        return item
+    }
+
+    @objc private func pickSystemSound(_ sender: NSMenuItem) {
+        guard let name = sender.representedObject as? String else { return }
+        Chime.useSystemSound(name)
+        Chime.whenReady { Chime.play() }
         rebuildMenu()
     }
 
@@ -765,7 +788,8 @@ enum PowerEvents {
 // LidBreath --play-chime: play the chime once at the saved volume and exit (for testing).
 if CommandLine.arguments.contains("--play-chime") {
     Chime.whenReady { Chime.play() }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 5) { exit(0) }
+    let wait = min(Chime.soundSeconds ?? 3, Chime.maxSeconds) + 2
+    DispatchQueue.main.asyncAfter(deadline: .now() + wait) { exit(0) }
     RunLoop.main.run()
 }
 

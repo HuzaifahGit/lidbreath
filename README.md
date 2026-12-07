@@ -42,10 +42,18 @@ Uninstall (the app goes to the Trash and the logo goes back to macOS):
 
 ## The lid-open sound
 
-LidBreath plays one of the sounds that come with every Mac (Glass) until you choose your own with
-**Choose sound…** in the menu. Any audio file works (mp3, m4a, wav, aiff, caf). It is copied to
-`~/Library/Application Support/LidBreath/`. The chime has its own volume slider: for the length of
-the sound the Mac's output is set to that level, then your volume and mute come back.
+Pick it from **Sound** in the menu:
+
+- any of the sounds that come with every Mac (Glass is the default, plus Hero, Submarine, Purr and
+  the rest), or
+- **Choose a file…** for a sound of your own (mp3, m4a, wav, aiff, caf). It is copied to
+  `~/Library/Application Support/LidBreath/`.
+
+Short sounds work best, like a startup chime of a few seconds. A longer file, such as a whole song,
+plays only its first 10 seconds and fades out.
+
+The sound has its own volume slider: while it plays, the Mac's output is set to that level, then
+your volume and mute come back.
 
 LidBreath does not include or link to Apple's startup chime, which is Apple's copyrighted recording.
 Use a sound you have the right to use.
