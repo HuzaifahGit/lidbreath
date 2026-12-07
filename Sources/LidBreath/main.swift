@@ -475,8 +475,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: Menu
 
+    /// Refills the one status menu in place. Replacing it with a new menu while it is open left the
+    /// sliders updating labels in a menu nobody could see.
     private func rebuildMenu() {
-        let menu = NSMenu()
+        let menu = statusItem.menu ?? NSMenu()
+        menu.removeAllItems()
 
         if backglowRunning {
             let warning = NSMenuItem(title: "Backglow is running. Quit it to use LidBreath.", action: nil, keyEquivalent: "")
@@ -522,7 +525,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(quit)
 
         menu.delegate = self
-        statusItem.menu = menu
+        if statusItem.menu !== menu { statusItem.menu = menu }
     }
 
     /// A menu row with a real checkbox (a box with a tick) rather than a bare checkmark.
@@ -623,26 +626,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             stopBreathing()
             Logo.handBack(curve: macOSCurve)
         }
-        rebuildMenu()
+        // After the click finishes: the clicked checkbox lives in the menu being refilled.
+        DispatchQueue.main.async { self.rebuildMenu() }
     }
 
     @objc private func toggleEfficient() {
         stopBreathing()
         efficientBreathing.toggle()
         if enabled && !lidWasClosed { startBreathing() }
-        rebuildMenu()
+        // After the click finishes: the clicked checkbox lives in the menu being refilled.
+        DispatchQueue.main.async { self.rebuildMenu() }
     }
 
     @objc private func toggleMatch() {
         matchSteadyPower.toggle()
         updatePeak()
         log(matchSteadyPower ? "peak matched to steady glow" : "peak at full")
-        rebuildMenu()
+        // After the click finishes: the clicked checkbox lives in the menu being refilled.
+        DispatchQueue.main.async { self.rebuildMenu() }
     }
 
     @objc private func toggleChime() {
         chimeOnLidOpen.toggle()
-        rebuildMenu()
+        // After the click finishes: the clicked checkbox lives in the menu being refilled.
+        DispatchQueue.main.async { self.rebuildMenu() }
     }
 
     @objc private func chooseSound() {
