@@ -457,6 +457,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func noteSleep() {
         guard !macAsleep else { return }
         macAsleep = true
+        Chime.stopEngine()
         darkNow()
         stopBreathing()
         if lidIsClosed() { lidWasClosed = true }

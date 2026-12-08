@@ -96,10 +96,11 @@ enum Chime {
         queue.async {
             let began = Date()
             _ = engine.mainMixerNode
-            if !engine.isRunning {
-                engine.prepare()
-                do { try engine.start() } catch { log("audio start failed: \(error)") }
-            }
+            // Always start fresh: an engine left "running" from before sleep says it is ready while
+            // the speakers are still waking, and the chime then plays into nothing.
+            if engine.isRunning { engine.stop() }
+            engine.prepare()
+            do { try engine.start() } catch { log("audio start failed: \(error)") }
             loadPlayer()
             log(String(format: "speakers ready after %.0f ms", Date().timeIntervalSince(began) * 1000))
             engineStop?.cancel()
@@ -107,6 +108,15 @@ enum Chime {
             engineStop = stop
             queue.asyncAfter(deadline: .now() + 15, execute: stop)
             fire()
+        }
+    }
+
+    /// Stops the audio engine (called as the Mac goes to sleep; its 15 s stop timer pauses in sleep).
+    static func stopEngine() {
+        queue.async {
+            engineStop?.cancel()
+            engineStop = nil
+            if engine.isRunning { engine.stop() }
         }
     }
 
