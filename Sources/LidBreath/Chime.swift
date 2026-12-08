@@ -177,11 +177,16 @@ enum Chime {
         Output.setMuted(saved.device, saved.muted)
     }
 
+    private static var loadedStamp: Date?
+
+    /// Loads the sound, again whenever the file changes (a new file can reuse the same name).
     private static func loadPlayer() {
         guard let url = soundURL else { player = nil; return }
-        if player?.url == url { return }
+        let stamp = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+        if player?.url == url && stamp == loadedStamp { return }
         player = try? AVAudioPlayer(contentsOf: url)
         player?.prepareToPlay()
+        loadedStamp = stamp
     }
 }
 
