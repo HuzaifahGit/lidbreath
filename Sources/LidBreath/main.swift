@@ -68,6 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var lidWasClosed = false
     private var lastSequence = Date.distantPast
     private var startingUp = false   // logo held dark while the speakers start
+    private var sequenceID = 0       // the latest lid opening; an older one that is still waiting gives up
     private var macOSCurve = Logo.appleCurve
 
     private var enabled: Bool {
@@ -85,6 +86,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var chimeOnLidOpen: Bool {
         get { defaults.object(forKey: "chimeOnLidOpen") as? Bool ?? true }
         set { defaults.set(newValue, forKey: "chimeOnLidOpen") }
+    }
+    /// Lid opening: glow + chime once the screen lights (false), or once you have logged in (true).
+    private var startAfterLogin: Bool {
+        get { defaults.object(forKey: "startAfterLogin") as? Bool ?? false }
+        set { defaults.set(newValue, forKey: "startAfterLogin") }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -364,6 +370,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func lidOpened(_ why: String) {
         guard Date().timeIntervalSince(lastSequence) > 5 else { return }
         lastSequence = Date()
+        sequenceID += 1
+        let id = sequenceID
         log("lid open (\(why))")
         let breathe = enabled && !backglowRunning
         if breathe {
@@ -374,12 +382,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // lights straight at full when switched on (tested: 1000 nits at once after a 1.5 s wait).
             Logo.setLevel(highNits)
         }
-        // Glow + chime together once both the screen has lit up and the speakers are ready.
+        // Glow + chime together once both the screen has lit up and the speakers are ready
+        // (and, with "After you log in", once the Mac is unlocked).
         let opened = Date()
         var speakersReady = false, screenOn = false, started = false
-        let go = { [weak self] in
-            guard let self, speakersReady, screenOn, !started else { return }
+        var go: () -> Void = {}
+        go = { [weak self] in
+            guard let self, speakersReady, screenOn, !started, id == self.sequenceID else { return }
+            if self.startAfterLogin && screenLocked() {
+                log("waiting for login")
+                self.whenUnlocked(id) {
+                    // The speakers were warmed when the lid opened and stay ready about 15 s.
+                    if Date().timeIntervalSince(opened) > 12 {
+                        speakersReady = false
+                        Chime.whenReady { speakersReady = true; go() }
+                    } else {
+                        go()
+                    }
+                }
+                return
+            }
             started = true
+            go = {}  // lets go of the closure, which holds itself
             self.startingUp = false
             if breathe { self.startBreathing(atFull: true) }
             if self.chimeOnLidOpen { Chime.play() }
@@ -387,6 +411,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         Chime.whenReady { speakersReady = true; go() }
         whenScreenLit { screenOn = true; go() }
+    }
+
+    /// Calls `unlocked` once you have logged in after the lid opened. Gives up if the lid opens again.
+    private func whenUnlocked(_ id: Int, _ unlocked: @escaping () -> Void) {
+        Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] timer in
+            guard let self, id == self.sequenceID else { timer.invalidate(); return }
+            if !screenLocked() {
+                timer.invalidate()
+                log("logged in")
+                unlocked()
+            }
+        }
     }
 
     /// Calls `lit` once the built-in screen is on (it lights a moment after the lid opens), or after
@@ -504,6 +540,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
 
         menu.addItem(checkbox("Chime when the lid opens", chimeOnLidOpen, #selector(toggleChime)))
+        menu.addItem(startMenu())
         let test = NSMenuItem(title: "Play chime", action: #selector(playChime), keyEquivalent: "")
         test.target = self
         let volumeItem = NSMenuItem()
@@ -637,6 +674,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         log(matchSteadyPower ? "peak matched to steady glow" : "peak at full")
         // After the click finishes: the clicked checkbox lives in the menu being refilled.
         DispatchQueue.main.async { self.rebuildMenu() }
+    }
+
+    /// When the lid-open glow and chime begin.
+    private func startMenu() -> NSMenuItem {
+        let item = NSMenuItem(title: "Lid opens: start " + (startAfterLogin ? "after login" : "when the screen lights"),
+                              action: nil, keyEquivalent: "")
+        let sub = NSMenu()
+        for (title, afterLogin) in [("When the screen lights", false), ("After you log in", true)] {
+            let choice = NSMenuItem(title: title, action: #selector(pickStart(_:)), keyEquivalent: "")
+            choice.target = self
+            choice.representedObject = afterLogin
+            choice.state = afterLogin == startAfterLogin ? .on : .off
+            sub.addItem(choice)
+        }
+        item.submenu = sub
+        return item
+    }
+
+    @objc private func pickStart(_ sender: NSMenuItem) {
+        startAfterLogin = sender.representedObject as? Bool ?? false
+        log("lid opens: start \(startAfterLogin ? "after login" : "when the screen lights")")
+        rebuildMenu()
     }
 
     @objc private func toggleChime() {

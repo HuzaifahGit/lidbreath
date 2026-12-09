@@ -11,7 +11,8 @@ full-brightness glow, together.
   brightness, up to 1000 nits.
 - **Lid-open moment:** the logo stays dark until the screen has lit and the speakers are ready, then
   lights at full brightness with a sound, holds for two seconds and eases into breathing. Closing the
-  lid turns it off at once.
+  lid turns it off at once. A menu choice can hold it until you log in instead, so it starts as you
+  unlock.
 - **Light on the CPU:** macOS does the fading itself, so breathing adds about 0.1% of one CPU core.
   It never touches the screen or the keyboard backlight.
 - **Low Power Mode:** breathing pauses and macOS's steady glow takes over.
